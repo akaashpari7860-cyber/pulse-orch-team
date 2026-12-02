@@ -151,42 +151,90 @@ def recommend_transfer(patient_id: str):
                         "specialist_available": len(doctors) > 0, "blood_units": blood_total})
 
     scored.sort(key=lambda x: x["score"], reverse=True)
-    brain = brain_agent_decision(patient, scored[:3])
-    return {"patient_id": patient_id, "recommended": scored[0] if scored else None,
-            "brain_agent_reasoning": brain["reasoning"], "all_options": scored}
 
+    candidates = scored[:3]
+    brain = brain_agent_decision(patient, candidates)
+
+    recommended = next(
+        (h for h in candidates
+         if h["hospital_id"] == brain["chosen_hospital_id"]),
+        candidates[0] if candidates else None
+    )
+
+    if recommended:
+        log_event(
+            patient_id,
+            "BRAIN AGENT",
+            f"Recommended {recommended['hospital']} - {brain['reasoning']}",
+            "success"
+        )
+
+    return {
+        "patient_id": patient_id,
+        "recommended": recommended,
+        "brain_agent_reasoning": brain["reasoning"],
+        "all_options": scored
+    }
 def brain_agent_decision(patient, scored_options):
     if not scored_options:
-        return {"chosen_hospital_id": None, "reasoning": "No candidate hospitals available."}
+        return {
+            "chosen_hospital_id": None,
+            "reasoning": "No candidate hospitals available."
+        }
 
-    prompt = f"""You are a hospital allocation assistant. You are given a patient's
-emergency type and a list of candidate hospitals with pre-computed scores.
-Do NOT invent or change any numbers. Pick the best option from the list and
-explain the tradeoff in one short sentence for a paramedic.
+    prompt = f"""You are a hospital allocation assistant.
+
+You must choose the safest and most appropriate hospital from the
+verified candidate hospitals below.
+
+Do NOT invent resources.
+Do NOT change any numbers.
+Do NOT choose a hospital that is not in the candidate list.
 
 Patient emergency: {patient['emergency_type']}
 Triage level: {patient['triage_level']}
-Candidates: {json.dumps(scored_options)}
 
-Respond ONLY as JSON: {{"chosen_hospital_id": "...", "reasoning": "..."}}"""
+Candidate hospitals:
+{json.dumps(scored_options)}
+
+Choose the best hospital based only on the information provided.
+
+Respond ONLY as JSON:
+{{
+    "chosen_hospital_id": "...",
+    "reasoning": "One short sentence explaining why this hospital is preferred."
+}}
+"""
 
     try:
         response = anthropic_client.messages.create(
             model="claude-sonnet-5",
             max_tokens=300,
-            messages=[{"role": "user", "content": prompt}]
+            messages=[
+                {
+                    "role": "user",
+                    "content": prompt
+                }
+            ]
         )
+
         raw = response.content[0].text.strip()
         decision = json.loads(raw)
 
-        valid_ids = {o["hospital_id"] for o in scored_options}
+        valid_ids = {
+            option["hospital_id"]
+            for option in scored_options
+        }
+
         if decision.get("chosen_hospital_id") not in valid_ids:
             raise ValueError("LLM returned an invalid hospital id")
 
         return decision
 
-        except Exception as e:
+    except Exception as e:
         return {
             "chosen_hospital_id": scored_options[0]["hospital_id"],
-            "reasoning": f"Fallback: highest deterministic score. Error: {str(e)}"
+            "reasoning": (
+                f"Fallback: highest deterministic score. Error: {str(e)}"
+            )
         }

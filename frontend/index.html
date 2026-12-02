@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulse-Orch · Hospital coordination</title>
+<style>
+:root{
+  --bg:#f3f5f4; --panel:#ffffff; --ink:#14201c; --mute:#5d6b65; --line:#d9e0dd;
+  --accent:#0f6b5c; --accent-ink:#ffffff; --ok:#1f8a4c; --warn:#b7791f; --bad:#b83232; --chip:#e8eeec;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1715; --panel:#16211e; --ink:#e6efeb; --mute:#8fa29a; --line:#26352f;
+    --accent:#3fc2a8; --accent-ink:#06201a; --ok:#4cc77f; --warn:#e0a94a; --bad:#ef6b6b; --chip:#1f2e29;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1715; --panel:#16211e; --ink:#e6efeb; --mute:#8fa29a; --line:#26352f;
+  --accent:#3fc2a8; --accent-ink:#06201a; --ok:#4cc77f; --warn:#e0a94a; --bad:#ef6b6b; --chip:#1f2e29;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,sans-serif;line-height:1.45}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:18px 24px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:20px;margin:0;font-weight:650;letter-spacing:.2px}
+h2{font-size:15px;margin:0 0 12px;font-weight:650}
+.status{font-size:13px;color:var(--mute);display:flex;align-items:center;gap:8px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--warn)}
+.dot.on{background:var(--ok)} .dot.off{background:var(--bad)}
+main{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:20px;padding:20px 24px;max-width:1280px;margin:0 auto}
+@media (max-width:900px){main{grid-template-columns:1fr}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:20px}
+.hospitals{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.hosp{border:1px solid var(--line);border-radius:8px;padding:12px}
+.hosp h3{margin:0;font-size:14px}
+.hosp .loc{font-size:12px;color:var(--mute);margin-bottom:10px}
+.meter{margin:8px 0}
+.meter .row{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-bottom:3px}
+.bar{height:7px;border-radius:4px;background:var(--chip);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ok)}
+.bar i.mid{background:var(--warn)} .bar i.low{background:var(--bad)}
+.patient{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+.patient:first-of-type{border-top:0}
+.pname{font-weight:600;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
+.chip{background:var(--chip);border-radius:999px;padding:2px 9px;font-size:12px;color:var(--mute)}
+.actions{display:flex;gap:6px;flex-shrink:0}
+button{font:inherit;font-size:13px;border-radius:6px;padding:6px 11px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.55;cursor:wait}
+.result{border:1px solid var(--accent);border-radius:8px;padding:14px;margin-top:4px}
+.cand{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+.cand:first-of-type{border-top:0}
+.pick{color:var(--accent);font-weight:650}
+.reason{font-size:13px;margin:8px 0;color:var(--ink)}
+details{margin-top:10px;font-size:12px}
+pre{white-space:pre-wrap;word-break:break-word;background:var(--chip);padding:10px;border-radius:6px;max-height:260px;overflow:auto;margin:6px 0 0}
+.event{padding:9px 0;border-top:1px solid var(--line);font-size:13px}
+.event:first-of-type{border-top:0}
+.event .meta{font-size:11px;color:var(--mute)}
+.err{color:var(--bad);font-size:13px}
+.empty{color:var(--mute);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Pulse-Orch · Hospital coordination</h1>
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Connecting to backend…</span></div>
+</header>
+
+<main>
+  <div>
+    <section>
+      <h2>Hospital capacity</h2>
+      <div id="hospitals" class="hospitals"><span class="empty">Loading hospitals…</span></div>
+    </section>
+    <section>
+      <h2>Patients</h2>
+      <div id="patients"><span class="empty">Loading patients…</span></div>
+      <div id="result"></div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>Agent events <span class="chip" id="refreshNote">refreshes every 5 s</span></h2>
+      <div id="events"><span class="empty">Loading events…</span></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const API = "http://127.0.0.1:8000";
+let hospitalsById = {};
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function api(path, opts){
+  const r = await fetch(API + path, opts);
+  if(!r.ok){
+    let detail = "";
+    try{ detail = (await r.json()).detail || ""; }catch(e){}
+    throw new Error(r.status + " " + r.statusText + (detail ? ": " + detail : ""));
+  }
+  return r.json();
+}
+
+function setStatus(ok, text){
+  document.getElementById("dot").className = "dot " + (ok ? "on" : "off");
+  document.getElementById("statusText").textContent = text;
+}
+
+function meter(label, avail, total){
+  total = Number(total) || 0; avail = Number(avail) || 0;
+  const pct = total ? Math.round(avail / total * 100) : 0;
+  const cls = pct >= 50 ? "" : pct >= 25 ? "mid" : "low";
+  return `<div class="meter"><div class="row"><span>${label}</span><span>${avail} of ${total} free</span></div>
+    <div class="bar"><i class="${cls}" style="width:${pct}%"></i></div></div>`;
+}
+
+async function loadHospitals(){
+  const box = document.getElementById("hospitals");
+  try{
+    const list = await api("/api/hospitals");
+    hospitalsById = Object.fromEntries(list.map(h => [h.id, h]));
+    box.innerHTML = list.map(h => `<div class="hosp">
+      <h3>${esc(h.name)}</h3><div class="loc">${esc(h.location)}</div>
+      ${meter("ICU beds", h.icu_beds_available, h.icu_beds_total)}
+      ${meter("Trauma beds", h.trauma_beds_available, h.trauma_beds_total)}
+      ${meter("Operating rooms", h.operating_rooms_available, h.operating_rooms_total)}
+      ${meter("Ventilators", h.ventilators_available, h.ventilators_total)}
+    </div>`).join("") || '<span class="empty">No hospitals found.</span>';
+    setStatus(true, "Backend connected");
+  }catch(e){
+    box.innerHTML = `<span class="err">Could not load hospitals. ${esc(e.message)}. Check that uvicorn is running on port 8000 and that this page is open at http://localhost:3000.</span>`;
+    setStatus(false, "Backend not reachable");
+  }
+}
+
+const HIDE = new Set(["id","name","patient_name","created_at","hospital_id"]);
+
+async function loadPatients(){
+  const box = document.getElementById("patients");
+  try{
+    const list = await api("/api/patients");
+    if(!list.length){ box.innerHTML = '<span class="empty">No patients found.</span>'; return; }
+    box.innerHTML = list.map(p => {
+      const title = p.name || p.patient_name || p.id;
+      const hosp = hospitalsById[p.hospital_id];
+      const chips = Object.entries(p)
+        .filter(([k,v]) => !HIDE.has(k) && v !== null && v !== "" && typeof v !== "object")
+        .map(([k,v]) => `<span class="chip">${esc(k.replace(/_/g," "))}: ${esc(v)}</span>`).join("");
+      return `<div class="patient">
+        <div><div class="pname">${esc(title)}</div>
+        <div class="chips">${hosp ? `<span class="chip">at ${esc(hosp.name)}</span>` : ""}${chips}</div></div>
+        <div class="actions">
+          <button class="primary" data-act="recommend" data-id="${esc(p.id)}">Recommend transfer</button>
+          <button data-act="orchestrate" data-id="${esc(p.id)}">Run agents</button>
+        </div></div>`;
+    }).join("");
+  }catch(e){
+    box.innerHTML = `<span class="err">Could not load patients. ${esc(e.message)}</span>`;
+  }
+}
+
+function renderResult(data, title){
+  const rec = data.recommended || data.recommendation || null;
+  const cands = data.candidates || data.ranked || data.options || [];
+  const brain = data.brain || data.decision || {};
+  const reason = brain.reasoning || brain.reason || brain.explanation || data.reasoning || "";
+  const chosenId = brain.chosen_hospital_id || (rec && rec.hospital_id);
+  let html = `<div class="result"><h2>${esc(title)}</h2>`;
+  if(rec){
+    html += `<div class="pick">Recommended: ${esc(rec.hospital || rec.name || chosenId)}</div>`;
+  }
+  if(reason) html += `<p class="reason">${esc(reason)}</p>`;
+  if(Array.isArray(cands) && cands.length){
+    html += cands.map(c => `<div class="cand">
+      <span class="${c.hospital_id === chosenId ? "pick" : ""}">${esc(c.hospital || c.name)}</span>
+      <span>score ${esc(c.score)} · ICU free ${esc(c.icu_beds_available)} · blood ${esc(c.blood_units)} · specialist ${c.specialist_available ? "yes" : "no"}</span>
+    </div>`).join("");
+  }
+  html += `<details><summary>Full response</summary><pre>${esc(JSON.stringify(data, null, 2))}</pre></details></div>`;
+  document.getElementById("result").innerHTML = html;
+}
+
+document.getElementById("patients").addEventListener("click", async ev => {
+  const btn = ev.target.closest("button[data-act]");
+  if(!btn) return;
+  const id = btn.dataset.id, act = btn.dataset.act;
+  const out = document.getElementById("result");
+  btn.disabled = true;
+  out.innerHTML = '<div class="result empty">Working… the AI decision can take a few seconds.</div>';
+  try{
+    const data = act === "recommend"
+      ? await api("/api/recommend-transfer/" + encodeURIComponent(id))
+      : await api("/api/orchestrate/" + encodeURIComponent(id), {method:"POST"});
+    renderResult(data, act === "recommend" ? "Transfer recommendation" : "Agent run result");
+    loadEvents();
+  }catch(e){
+    out.innerHTML = `<div class="result err">Request failed. ${esc(e.message)}</div>`;
+  }finally{ btn.disabled = false; }
+});
+
+async function loadEvents(){
+  const box = document.getElementById("events");
+  try{
+    let list = await api("/api/agent-events");
+    if(!Array.isArray(list)) list = list.events || [];
+    list = list.slice().sort((a,b) => String(b.created_at||"").localeCompare(String(a.created_at||""))).slice(0,30);
+    box.innerHTML = list.length ? list.map(e => {
+      const who = e.agent || e.agent_name || e.source || "agent";
+      const what = e.event_type || e.type || e.action || "";
+      const msg = e.message || e.details || e.description || e.payload || "";
+      const text = typeof msg === "object" ? JSON.stringify(msg) : msg;
+      return `<div class="event"><div class="meta">${esc(who)} ${what ? "· " + esc(what) : ""} · ${esc(e.created_at ? new Date(e.created_at).toLocaleString() : "")}</div>${esc(text)}</div>`;
+    }).join("") : '<span class="empty">No events yet. Click "Run agents" on a patient to create some.</span>';
+  }catch(e){
+    box.innerHTML = `<span class="err">Could not load events. ${esc(e.message)}</span>`;
+  }
+}
+
+(async () => {
+  await loadHospitals();
+  loadPatients();
+  loadEvents();
+  setInterval(loadEvents, 5000);
+  setInterval(loadHospitals, 15000);
+})();
+</script>
+</body>
+</html>
