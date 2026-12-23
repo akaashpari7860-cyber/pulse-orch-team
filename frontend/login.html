@@ -1,0 +1,71 @@
+﻿<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><title>PULSE-ORCH Sign in</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  body{font-family:system-ui;background:#f1f5f9;display:grid;place-items:center;min-height:100vh;margin:0}
+  .card{background:#fff;padding:32px;border-radius:12px;width:360px;box-shadow:0 4px 20px #0001}
+  h2{margin:0 0 4px;color:#0f766e}
+  .tabs{display:flex;gap:6px;margin:16px 0}
+  .tabs button{flex:1;padding:8px;border:1px solid #cbd5e1;background:#fff;border-radius:6px;cursor:pointer}
+  .tabs button.on{background:#0f766e;color:#fff;border-color:#0f766e}
+  input{width:100%;box-sizing:border-box;padding:10px;margin:6px 0;border:1px solid #cbd5e1;border-radius:6px}
+  .go{width:100%;padding:11px;background:#0f766e;color:#fff;border:0;border-radius:6px;cursor:pointer;margin-top:8px}
+  .err{color:#dc2626;font-size:13px;min-height:18px}
+  .link{font-size:13px;color:#0369a1;cursor:pointer}
+  .warn{font-size:11px;color:#b45309;margin-top:14px}
+</style><link rel="stylesheet" href="theme.css"></head><body>
+<div class="card">
+  <h2>PULSE-ORCH</h2>
+  <div style="color:#64748b;font-size:13px">Emergency &amp; Trauma Orchestration</div>
+  <div class="tabs" id="tabs">
+    <button data-r="patient" class="on">Patient</button>
+    <button data-r="doctor">Doctor</button>
+    <button data-r="admin">Admin</button>
+  </div>
+  <input id="name" placeholder="Full name" style="display:none">
+  <input id="email" type="email" placeholder="Email">
+  <input id="pw" type="password" placeholder="Password (min 6 characters)">
+  <div class="err" id="err"></div>
+  <button class="go" id="go">Sign in</button>
+  <div class="link" id="toggle" style="margin-top:10px"></div>
+  <div class="warn">SYNTHETIC PROTOTYPE. NOT A REAL MEDICAL SYSTEM. ALL DATA IS FAKE.</div>
+</div>
+<script src="config.js"></script><script src="auth.js"></script>
+<script>
+let role = "patient", signup = false;
+const $ = id => document.getElementById(id);
+function render() {
+  $("name").style.display = signup ? "block" : "none";
+  $("go").textContent = signup ? "Create patient account" : "Sign in";
+  $("toggle").style.display = role === "patient" ? "block" : "none";
+  $("toggle").textContent = signup ? "Have an account? Sign in" : "New patient? Create an account";
+}
+$("tabs").onclick = e => {
+  if (!e.target.dataset.r) return;
+  role = e.target.dataset.r; signup = false;
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b === e.target));
+  render();
+};
+$("toggle").onclick = () => { signup = !signup; render(); };
+$("go").onclick = async () => {
+  $("err").textContent = "";
+  const email = $("email").value.trim(), password = $("pw").value;
+  try {
+    if (signup) {
+      const { error } = await sb.auth.signUp({ email, password,
+        options: { data: { full_name: $("name").value } } });
+      if (error) throw error;
+    }
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    const me = await apiFetch("/api/me");
+    if (me.role !== role) {
+      await sb.auth.signOut();
+      throw new Error("This is a " + me.role + " account. Use the " + me.role + " tab.");
+    }
+    location.href = HOME[me.role];
+  } catch (e) { $("err").textContent = e.message; }
+};
+render();
+</script><script src="theme.js"></script></body></html>

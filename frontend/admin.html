@@ -1,0 +1,49 @@
+﻿<!DOCTYPE html><html><head><meta charset="utf-8"><title>Admin | PULSE-ORCH</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+body{font-family:system-ui;background:#f1f5f9;margin:0;padding:24px}
+.c{background:#fff;border-radius:10px;padding:20px;max-width:820px;margin:0 auto 16px;box-shadow:0 2px 10px #0001}
+input,select{padding:8px;margin:4px;border:1px solid #cbd5e1;border-radius:6px}
+button{padding:8px 14px;background:#0f766e;color:#fff;border:0;border-radius:6px;cursor:pointer}
+table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #e2e8f0;text-align:left;font-size:14px}
+</style><link rel="stylesheet" href="theme.css"></head><body>
+<div class="c"><b>Admin Console</b>
+  <button onclick="logout()" style="float:right">Log out</button>
+  <a href="index.html" style="float:right;margin-right:12px">Open dashboard</a></div>
+
+<div class="c"><b>Add staff account</b><br>
+  <input id="n" placeholder="Full name"><input id="e" placeholder="Email">
+  <input id="p" placeholder="Temp password"><select id="r"><option>doctor</option><option>admin</option></select>
+  <button onclick="addStaff()">Create</button><div id="msg"></div></div>
+
+<div class="c"><b>Link a patient login to a patient record</b><br>
+  <input id="le" placeholder="Patient login email"><select id="lp"></select>
+  <button onclick="linkPatient()">Link</button><div id="msg2"></div></div>
+
+<div class="c"><b>All users</b><table id="t"></table></div>
+<script src="config.js"></script><script src="auth.js"></script>
+<script>
+const g = id => document.getElementById(id);
+async function load() {
+  const u = await apiFetch("/api/admin/users");
+  g("t").innerHTML = "<tr><th>Name</th><th>Email</th><th>Role</th></tr>" +
+    u.map(x => `<tr><td>${esc(x.full_name)}</td><td>${esc(x.email)}</td><td>${esc(x.role)}</td></tr>`).join("");
+  const pts = await apiFetch("/api/patients");
+  g("lp").innerHTML = pts.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+}
+async function addStaff() {
+  try {
+    await apiFetch("/api/admin/users", { method: "POST", body: JSON.stringify({
+      full_name: g("n").value, email: g("e").value, password: g("p").value, role: g("r").value }) });
+    g("msg").textContent = "Created."; load();
+  } catch (err) { g("msg").textContent = err.message; }
+}
+async function linkPatient() {
+  try {
+    await apiFetch("/api/admin/link-patient", { method: "POST", body: JSON.stringify({
+      email: g("le").value.trim(), patient_id: g("lp").value }) });
+    g("msg2").textContent = "Linked.";
+  } catch (err) { g("msg2").textContent = err.message; }
+}
+(async () => { if (await guard(["admin"])) load(); })();
+</script><script src="theme.js"></script></body></html>

@@ -1,0 +1,36 @@
+﻿<!DOCTYPE html><html><head><meta charset="utf-8"><title>My Care | PULSE-ORCH</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+body{font-family:system-ui;background:#f1f5f9;margin:0;padding:24px}
+.c{background:#fff;border-radius:10px;padding:20px;max-width:640px;margin:0 auto 16px;box-shadow:0 2px 10px #0001}
+.b{padding:2px 8px;border-radius:99px;font-size:12px;background:#e2e8f0}
+.critical{background:#fee2e2;color:#b91c1c}.moderate{background:#fef3c7;color:#b45309}.minor{background:#d1fae5;color:#047857}
+.ev{border-left:3px solid #0f766e;padding-left:10px;margin:10px 0;font-size:14px}
+</style><link rel="stylesheet" href="theme.css"></head><body>
+<div class="c"><b>My Care</b> <button onclick="logout()" style="float:right">Log out</button><div id="who"></div></div>
+<div class="c" id="case">Loading...</div>
+<div class="c"><b>Care timeline</b><div id="tl"></div></div>
+<script src="config.js"></script><script src="auth.js"></script>
+<script>
+(async () => {
+  const me = await guard(["patient"]); if (!me) return;
+  document.getElementById("who").textContent = "Signed in as " + me.email;
+  const d = await apiFetch("/api/patient/me");
+  if (!d.linked) {
+    document.getElementById("case").textContent =
+      "No medical record is linked to your account yet. Ask the admin to link one.";
+    return;
+  }
+  const p = d.patient, h = d.hospital[0] || {};
+  document.getElementById("case").innerHTML =
+    `<h3>${esc(p.name)}, ${esc(p.age)}</h3>
+     Emergency: ${esc(p.emergency_type)}<br>
+     Priority: <span class="b ${esc(p.triage_level)}">${esc((p.triage_level||"").toUpperCase())}</span><br>
+     Status: ${esc(p.status)}<br>Hospital: ${esc(h.name || "Pending")}<br>
+     Allergies: ${esc(d.allergies.map(a => a.allergy_name).join(", ") || "None recorded")}`;
+  document.getElementById("tl").innerHTML = d.events.map(e =>
+    `<div class="ev"><b>${esc(e.agent_name)}</b>: ${esc(e.message)}<br>
+     <small>${esc(new Date(e.created_at).toLocaleString())}</small></div>`).join("")
+    || "<p>No activity yet.</p>";
+})();
+</script><script src="theme.js"></script></body></html>
